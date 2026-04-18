@@ -1,144 +1,165 @@
 # Common Workflows
 
-Recipes for typical Cerebral operations. Each workflow shows the complete sequence of commands including session setup and cleanup.
+Recipes for typical Tilde sandbox operations.
 
-## Explore a Repository
+## Discover Accessible Repositories
 
-Browse what data exists. This is read-only, so rollback the session afterward.
-
-```bash
-# List all repositories you can access
-cerebral repository ls
-
-# Start a session to explore one repository
-SESSION_ID=$(cerebral session start cb://organization/repository)
-
-# List top-level contents
-cerebral ls --session $SESSION_ID cb://organization/repository
-
-# Drill into a prefix
-cerebral ls --session $SESSION_ID cb://organization/repository/data/
-
-# Flat listing of everything
-cerebral ls --session $SESSION_ID -r cb://organization/repository
-
-# Done exploring — rollback since nothing was modified
-cerebral session rollback --session $SESSION_ID cb://organization/repository
-```
-
-## Download Data for Analysis
-
-Download files to the local filesystem for processing.
+No sandbox needed.
 
 ```bash
-SESSION_ID=$(cerebral session start cb://organization/repository)
+# All repositories you can access
+tilde repository ls
 
-# Download a single file
-cerebral cp --session $SESSION_ID cb://organization/repository/data/dataset.csv ./dataset.csv
-
-# Or download an entire directory
-cerebral cp --session $SESSION_ID -r cb://organization/repository/data/ ./local-data/
-
-# Rollback — downloads don't modify the repository
-cerebral session rollback --session $SESSION_ID cb://organization/repository
+# Just one organization
+tilde repository ls my-team
 ```
 
-## Upload a New Data Version
+## Run a Quick Command
 
-Upload local files as a new version of the data.
+Stream output and wait for it to finish.
 
 ```bash
-SESSION_ID=$(cerebral session start cb://organization/repository)
-
-# Upload a single file
-cerebral cp --session $SESSION_ID ./results.csv cb://organization/repository/results/results.csv
-
-# Or upload a directory recursively
-cerebral cp --session $SESSION_ID -r ./output/ cb://organization/repository/output/
-
-# Commit with a descriptive message
-cerebral session commit --session $SESSION_ID -m "Add Q4 2024 analysis results" cb://organization/repository
+tilde exec my-team/my-repo --image alpine -- ls -la /sandbox
 ```
 
-## Replace Data (Delete Old + Upload New)
+## Run a Python Script
 
-Replace an existing dataset with a new version in a single atomic commit.
+Use an image that has Python preinstalled, or install dependencies inline.
 
 ```bash
-SESSION_ID=$(cerebral session start cb://organization/repository)
+# Script lives in the repository at /sandbox/analyze.py
+tilde exec my-team/my-repo --image python-3.12 -- \
+  python /sandbox/analyze.py
 
-# Delete the old data
-cerebral rm --session $SESSION_ID -r cb://organization/repository/data/v2/
-
-# Upload the replacement
-cerebral cp --session $SESSION_ID -r ./new-data/ cb://organization/repository/data/v2/
-
-# Commit — both delete and upload are applied atomically
-cerebral session commit --session $SESSION_ID -m "Replace v2 dataset with corrected version" cb://organization/repository
+# Install extra packages first
+tilde exec my-team/my-repo --image python-3.12 -- \
+  bash -c 'pip install pandas && python /sandbox/analyze.py'
 ```
 
-## Clean Up Stale Data
+Writes to `/sandbox` commit automatically on clean exit.
 
-Remove objects that are no longer needed.
+## Interactive Debugging
+
+Get a shell inside the sandbox to explore the repository and try commands:
 
 ```bash
-SESSION_ID=$(cerebral session start cb://organization/repository)
-
-# Check what will be deleted
-cerebral ls --session $SESSION_ID cb://organization/repository/temp/
-
-# Delete it
-cerebral rm --session $SESSION_ID -r cb://organization/repository/temp/
-
-cerebral session commit --session $SESSION_ID -m "Remove temporary processing artifacts" cb://organization/repository
+tilde shell my-team/my-repo --image python-3.12
+# Inside the sandbox:
+#   ls /sandbox
+#   cat /sandbox/config.yaml
+#   python -c "import pandas; ..."
+# Exit 0 commits; Ctrl-C or exit !=0 rolls back.
 ```
 
-## List All Repositories
+## Long-Running Detached Job
 
-This is the only operation that does not require a session.
+Start a job, let it run, check on it later.
 
 ```bash
-# All accessible repositories
-cerebral repository ls
+# Kick off the job
+SANDBOX_ID=$(tilde sandbox run -r my-team/my-repo \
+  --image python-3.12 --timeout 1h -d -- \
+  python /sandbox/train.py)
 
-# Repositories in a specific organization
-cerebral repository ls my-organization
+echo "Started: $SANDBOX_ID"
+
+# Later — check status
+tilde sandbox info -r my-team/my-repo $SANDBOX_ID
+
+# Or tail logs until it finishes
+tilde sandbox logs -r my-team/my-repo -f $SANDBOX_ID
 ```
 
-## Data Pipeline / ETL
+## Produce Output and Commit It
 
-Download data, process it locally, upload the results.
+Any writes under `/sandbox` commit atomically on clean exit. Direct your script's output into `/sandbox`:
 
 ```bash
-# Download source data
-SRC_SESSION=$(cerebral session start cb://organization/source-repository)
-cerebral cp --session $SRC_SESSION -r cb://organization/source-repository/raw/ ./raw-data/
-cerebral session rollback --session $SRC_SESSION cb://organization/source-repository
-
-# Process locally (your pipeline here)
-python transform.py --input ./raw-data/ --output ./processed/
-
-# Upload results to a different repository
-DST_SESSION=$(cerebral session start cb://organization/dest-repository)
-cerebral cp --session $DST_SESSION -r ./processed/ cb://organization/dest-repository/processed/
-cerebral session commit --session $DST_SESSION -m "ETL: transform raw data from source-repository" cb://organization/dest-repository
+tilde exec my-team/my-repo --image python-3.12 -- \
+  bash -c 'python /sandbox/build.py --out /sandbox/artifacts/build.tar.gz'
 ```
 
-## Cross-Repository Transfer
+If the command fails, nothing is committed and the repository is unchanged.
 
-Copy data from one repository to another. Requires two sessions (one per repository).
+## Read-Only Exploration
+
+A sandbox that only reads — no writes under `/sandbox` — commits an empty session on clean exit. To avoid cluttering the timeline, just read and exit; no writes means no visible change.
 
 ```bash
-# Download from source
-SRC_SESSION=$(cerebral session start cb://organization/source-repository)
-cerebral cp --session $SRC_SESSION -r cb://organization/source-repository/data/ ./transfer/
-cerebral session rollback --session $SRC_SESSION cb://organization/source-repository
-
-# Upload to destination
-DST_SESSION=$(cerebral session start cb://organization/dest-repository)
-cerebral cp --session $DST_SESSION -r ./transfer/ cb://organization/dest-repository/data/
-cerebral session commit --session $DST_SESSION -m "Copy data from source-repository" cb://organization/dest-repository
-
-# Clean up local transfer directory
-rm -rf ./transfer/
+tilde exec my-team/my-repo --image alpine -- \
+  sh -c 'ls /sandbox && wc -l /sandbox/data/*.csv'
 ```
+
+## Pipeline: Transform Data In-Place
+
+Run a transformation that reads from `/sandbox`, writes back to `/sandbox`, and commits atomically.
+
+```bash
+tilde exec my-team/my-repo --image python-3.12 --timeout 30m -- \
+  bash -c '
+    pip install pandas &&
+    python /sandbox/transform.py \
+      --input /sandbox/raw/ \
+      --output /sandbox/processed/
+  '
+```
+
+On clean exit the new `processed/` files commit alongside any `raw/` changes as a single snapshot.
+
+## Cross-Repository Copy
+
+Sandboxes mount one repository each. To copy between repositories, do two runs and shuttle the data through the local filesystem, or have the sandbox pull from an HTTP source.
+
+```bash
+# 1. Export: read from source-repo and dump to stdout, capture locally
+mkdir -p /tmp/xfer
+tilde exec my-team/source-repo --image alpine -- \
+  tar -czf - -C /sandbox data/ > /tmp/xfer/data.tar.gz
+
+# 2. Import: pipe the archive into a sandbox on dest-repo
+tilde exec my-team/dest-repo --image alpine -- \
+  sh -c 'mkdir -p /sandbox/imported && cat > /tmp/in.tar.gz && \
+         tar -xzf /tmp/in.tar.gz -C /sandbox/imported' \
+  < /tmp/xfer/data.tar.gz
+
+rm -rf /tmp/xfer
+```
+
+(Note: stdin forwarding into a sandbox requires a CLI version that supports it — otherwise use a scratch local directory and a separate upload step.)
+
+## Run Tests in CI
+
+```bash
+tilde exec my-team/my-repo --image python-3.12 --timeout 15m -- \
+  bash -c 'pip install -e /sandbox && pytest /sandbox/tests/'
+```
+
+Exit code of `tilde exec` mirrors the sandbox's exit code, so CI systems see the test result directly.
+
+## Batch: Fan Out Many Detached Jobs
+
+Launch several detached sandboxes, then poll each.
+
+```bash
+IDS=()
+for shard in 0 1 2 3; do
+  ID=$(tilde sandbox run -r my-team/my-repo \
+    --image python-3.12 --timeout 1h -d \
+    -e SHARD=$shard -- \
+    python /sandbox/process_shard.py)
+  IDS+=("$ID")
+done
+
+# Wait on all of them
+for ID in "${IDS[@]}"; do
+  tilde sandbox logs -r my-team/my-repo -f "$ID"
+done
+```
+
+## Handling Approval-Required Repositories
+
+When a repository requires human approval for agent commits, a clean sandbox exit leaves the commit *pending* until a reviewer approves it in the Tilde web UI. If the CLI prints an approval URL or pending-commit ID:
+
+1. Surface it to the user verbatim.
+2. Do not re-run the same job — that creates a second pending commit.
+3. The changes are not visible in the repository until approved.

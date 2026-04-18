@@ -1,119 +1,163 @@
 ---
-name: cerebral
+name: tilde
 description: >
-  Manage data in Cerebral Storage repositories using the cerebral CLI.
-  Upload, download, list, and delete objects via cb:// URIs.
-  Session-based data versioning with atomic commits.
-  Supports recursive operations, bulk transfers, and cross-repository workflows.
+  Run sandboxed commands on Tilde (https://tilde.run) using the `tilde` CLI.
+  Execute one-shot commands with `tilde exec`, open interactive shells with `tilde shell`,
+  and manage detached sandbox jobs with `tilde sandbox run/logs/info`.
+  The repository is mounted at `/sandbox` and any changes are committed atomically on clean exit.
 ---
 
-# Cerebral CLI Skill
+# Tilde CLI Skill
 
-Use the `cerebral` CLI to interact with data stored in [Cerebral Storage](https://cerebral.storage) repositories. All data operations are session-based: start a session, perform operations, then commit or rollback.
+Use the `tilde` CLI to run sandboxed commands against [Tilde](https://tilde.run) repositories. Tilde mounts the repository at `/sandbox` inside an isolated container — any changes under that path are staged in a session and committed atomically when the sandbox exits cleanly. On non-zero exit or cancellation, nothing is committed.
 
 ## Prerequisites
 
-- `cerebral` CLI installed and on PATH
-- `CEREBRAL_API_KEY` environment variable set (must start with `cak-`)
+- `tilde` CLI installed and on PATH (install with `curl -fsSL https://tilde.run/install | sh`)
+- `TILDE_API_KEY` environment variable set (agent API key, prefixed `tak-`)
 
-## URI Scheme
+## Repository Reference
 
-All repository references use the `cb://` scheme:
+Repositories are referenced as `organization/repository`:
 
 ```
-cb://organization/repository[/path]
+my-team/my-data
 ```
 
-- **organization** — the Cerebral organization slug
+- **organization** — the Tilde organization slug
 - **repository** — the repository name
-- **path** — optional object path or prefix
 
 Always use the full terms "organization" and "repository", never abbreviations.
 
 ## Command Reference
 
-### List repositories (no session needed)
+### List repositories
 
 ```bash
-cerebral repository ls                    # all accessible repositories
-cerebral repository ls <organization>     # repositories in one organization
+tilde repository ls                    # all accessible repositories
+tilde repository ls <organization>     # repositories in one organization
 ```
 
-### Session management
+### Run a one-shot command (`exec`)
+
+Runs a command in a sandbox, streams output to the terminal, exits with the sandbox's exit code. Changes under `/sandbox` are committed atomically on clean exit.
 
 ```bash
-# Start a session — prints session_id to stdout
-SESSION_ID=$(cerebral session start cb://organization/repository)
-
-# Commit — prints commit_id (or approval URL if review required)
-cerebral session commit --session $SESSION_ID -m "description of changes" cb://organization/repository
-
-# Rollback — discards all staged changes
-cerebral session rollback --session $SESSION_ID cb://organization/repository
+tilde exec organization/repository [flags] -- command [args...]
 ```
 
-### Copy objects (upload / download)
+Flags:
 
-Direction is determined by which argument is a `cb://` URI:
+| Flag | Description |
+|---|---|
+| `--image` | Image ID from the configured allowlist (default: `busybox`) |
+| `-e, --env` | Environment variable `KEY=VALUE` (repeatable) |
+| `--timeout` | Sandbox timeout (`30s`, `5m`, `1h`) |
+
+Examples:
 
 ```bash
-# Upload
-cerebral cp --session $SESSION_ID ./local/file.csv cb://organization/repository/data/file.csv
-
-# Download
-cerebral cp --session $SESSION_ID cb://organization/repository/data/file.csv ./local/file.csv
-
-# Download to stdout
-cerebral cp --session $SESSION_ID cb://organization/repository/data/file.csv -
-
-# Recursive upload / download
-cerebral cp --session $SESSION_ID -r ./local/data/ cb://organization/repository/data/
-cerebral cp --session $SESSION_ID -r cb://organization/repository/data/ ./local/data/
-
-# Verbose (per-file progress on stderr)
-cerebral cp --session $SESSION_ID -v -r ./local/data/ cb://organization/repository/data/
+tilde exec my-team/my-repo -- ls -la /sandbox
+tilde exec my-team/my-repo --image python-3.12 -- python /sandbox/analyze.py
+tilde exec my-team/my-repo --image alpine -e FOO=bar --timeout 5m -- ./run.sh
 ```
 
-### List objects
+### Open an interactive shell (`shell`)
+
+Attaches a fully interactive terminal to a sandbox. Supports the same flags as `exec`.
 
 ```bash
-cerebral ls --session $SESSION_ID cb://organization/repository
-cerebral ls --session $SESSION_ID cb://organization/repository/prefix/
-cerebral ls --session $SESSION_ID -r cb://organization/repository           # recursive (flat)
-cerebral ls --session $SESSION_ID --max-results 100 cb://organization/repository
+tilde shell organization/repository [flags] [-- command [args...]]
 ```
 
-### Delete objects
+Examples:
 
 ```bash
-cerebral rm --session $SESSION_ID cb://organization/repository/path/to/file.csv
-cerebral rm --session $SESSION_ID -r cb://organization/repository/prefix/   # recursive bulk delete
+tilde shell my-team/my-repo
+tilde shell my-team/my-repo --image ubuntu:latest
+tilde shell my-team/my-repo -- /bin/sh -l
 ```
 
-## Session Rules
+If no command follows `--`, the container's default shell is used.
 
-1. **Always close sessions.** Every `session start` must be followed by either `commit` or `rollback`. Abandoned sessions waste resources.
-2. **Reuse one session** for related operations on the same repository. Do not start a new session per command.
-3. **Use rollback for read-only work.** If you only listed or downloaded data (no uploads or deletes), rollback the session — there is nothing to commit.
-4. **Handle the approval flow.** When commit returns an approval URL instead of a commit ID, the repository requires human approval for agent commits. Present the URL to the user.
+### Advanced sandbox control (`sandbox run`)
+
+Lower-level command with full lifecycle control: detached execution, interactive attachment, custom mountpoints.
+
+```bash
+tilde sandbox run -r organization/repository [flags] -- command [args...]
+```
+
+Flags:
+
+| Flag | Description |
+|---|---|
+| `-r` | Repository in `organization/repository` format (required) |
+| `--image` | Image ID from the configured allowlist (default: `busybox`) |
+| `-e, --env` | Environment variable `KEY=VALUE` (repeatable) |
+| `--timeout` | Sandbox timeout (`30s`, `5m`, `1h`) |
+| `-d` | Detached — prints the sandbox ID and exits immediately |
+| `-i` | Interactive — attaches a terminal to the sandbox |
+| `--mountpoint` | Mount point inside the container |
+| `--path-prefix` | Path prefix for mounted data |
+
+Examples:
+
+```bash
+# Stream output (same as exec)
+tilde sandbox run -r my-team/my-repo --image alpine -- echo hello
+
+# Detached — prints SANDBOX_ID and exits
+SANDBOX_ID=$(tilde sandbox run -r my-team/my-repo --image alpine -d -- ./long-job.sh)
+
+# Interactive (same as shell)
+tilde sandbox run -r my-team/my-repo --image alpine -i -- /bin/sh
+```
+
+### Inspect a sandbox (`sandbox info`)
+
+```bash
+tilde sandbox info -r organization/repository SANDBOX_ID
+```
+
+Prints metadata including status, exit code, and timestamps.
+
+### Stream sandbox logs (`sandbox logs`)
+
+```bash
+tilde sandbox logs -r organization/repository [-f] SANDBOX_ID
+```
+
+- `-f, --follow` — follow logs in real time until the sandbox finishes
+
+## Operating Rules
+
+1. **Choose the right command.**
+   - `tilde exec` — one-shot, stream output, wait for completion.
+   - `tilde shell` — interactive terminal for multi-command debugging.
+   - `tilde sandbox run -d` — fire-and-forget jobs; check later with `sandbox info` / `sandbox logs`.
+2. **The repository lives at `/sandbox`.** Reads and writes there operate on the versioned volume. Writes outside `/sandbox` do not persist.
+3. **Commits are transactional.** A sandbox that exits cleanly (exit 0) commits all writes under `/sandbox` atomically. A non-zero exit or cancellation discards everything.
+4. **Some repositories require approval.** When agent commits need human review, the commit lands in a pending state. Present any approval URL or pending-commit info returned to the user.
+5. **Pick an image from the allowlist.** `--image` accepts an image ID from the organization's configured allowlist (common choices: `busybox`, `alpine`, `python-3.12`, `ubuntu:latest`).
+6. **Always place flags before `--`.** Everything after `--` is the command run inside the sandbox.
 
 ## Error Handling
 
-- Exit code `0` = success, `1` = error
-- Errors are printed to stderr with HTTP status code, error code, and request ID
-- "Session not found" (404) means the session was already committed, rolled back, or expired — start a new one
-- Authentication failures (401/403) mean `CEREBRAL_API_KEY` is missing, invalid, or lacks permission
+- Exit code `0` = success (matches sandbox exit code for `exec` and `shell`).
+- Non-zero exit = the sandbox command failed, or the CLI itself errored.
+- Authentication failures (401/403) mean `TILDE_API_KEY` is missing, invalid, or lacks permission for the target repository.
+- "not found" on a repository means the `organization/repository` slug is wrong or the agent key lacks access — try `tilde repository ls` first.
 
 ## Environment Variables
 
 | Variable | Required | Default |
 |---|---|---|
-| `CEREBRAL_API_KEY` | Yes | — |
-| `CEREBRAL_ENDPOINT_URL` | No | `https://cerebral.storage` |
-| `CEREBRAL_CLI_MAX_CONCURRENCY` | No | `16` |
+| `TILDE_API_KEY` | Yes | — |
+| `TILDE_ENDPOINT_URL` | No | `https://tilde.run` |
 
 ## Detailed Guides
 
-- [SESSIONS.md](./SESSIONS.md) — Session lifecycle, approval flow, error recovery
-- [DATA-OPS.md](./DATA-OPS.md) — File operation details, flags, edge cases
-- [WORKFLOWS.md](./WORKFLOWS.md) — Common workflow recipes and patterns
+- [SANDBOXES.md](./SANDBOXES.md) — Sandbox lifecycle, commit semantics, approval flow, error recovery
+- [COMMANDS.md](./COMMANDS.md) — Full reference for exec, shell, sandbox run/logs/info with flags and edge cases
+- [WORKFLOWS.md](./WORKFLOWS.md) — Common recipes: running scripts, detached jobs, debugging, pipelines
