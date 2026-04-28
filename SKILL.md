@@ -50,7 +50,7 @@ Flags:
 
 | Flag | Description |
 |---|---|
-| `--image` | Image ID from the configured allowlist (default: `busybox`) |
+| `--image` | Docker image reference, e.g. `python:3.12` (default: `ubuntu:22.04`) |
 | `-e, --env` | Environment variable `KEY=VALUE` (repeatable) |
 | `--timeout` | Sandbox timeout (`30s`, `5m`, `1h`) |
 
@@ -58,7 +58,7 @@ Examples:
 
 ```bash
 tilde exec my-team/my-repo -- ls -la /sandbox
-tilde exec my-team/my-repo --image python-3.12 -- python /sandbox/analyze.py
+tilde exec my-team/my-repo --image python:3.12 -- python /sandbox/analyze.py
 tilde exec my-team/my-repo --image alpine -e FOO=bar --timeout 5m -- ./run.sh
 ```
 
@@ -74,7 +74,7 @@ Examples:
 
 ```bash
 tilde shell my-team/my-repo
-tilde shell my-team/my-repo --image ubuntu:latest
+tilde shell my-team/my-repo --image ubuntu:22.04
 tilde shell my-team/my-repo -- /bin/sh -l
 ```
 
@@ -93,9 +93,9 @@ Flags:
 | Flag | Description |
 |---|---|
 | `-r` | Repository in `organization/repository` format (required) |
-| `--image` | Image ID from the configured allowlist (default: `busybox`) |
+| `--image` | Docker image reference, e.g. `python:3.12` (required) |
 | `-e, --env` | Environment variable `KEY=VALUE` (repeatable) |
-| `--timeout` | Sandbox timeout (`30s`, `5m`, `1h`) |
+| `--timeout` | Sandbox timeout in seconds (integer, e.g. `30`, `300`) |
 | `-d` | Detached — prints the sandbox ID and exits immediately |
 | `-i` | Interactive — attaches a terminal to the sandbox |
 | `--mountpoint` | Mount point inside the container |
@@ -130,6 +130,14 @@ tilde sandbox logs -r organization/repository [-f] SANDBOX_ID
 
 - `-f, --follow` — follow logs in real time until the sandbox finishes
 
+### Cancel a sandbox (`sandbox cancel`)
+
+```bash
+tilde sandbox cancel -r organization/repository SANDBOX_ID
+```
+
+Cancels a sandbox that is queued or running. The sandbox transitions to `cancelled` asynchronously; no commit occurs.
+
 ## Operating Rules
 
 1. **Choose the right command.**
@@ -138,9 +146,10 @@ tilde sandbox logs -r organization/repository [-f] SANDBOX_ID
    - `tilde sandbox run -d` — fire-and-forget jobs; check later with `sandbox info` / `sandbox logs`.
 2. **The repository lives at `/sandbox`.** Reads and writes there operate on the versioned volume. Writes outside `/sandbox` do not persist.
 3. **Commits are transactional.** A sandbox that exits cleanly (exit 0) commits all writes under `/sandbox` atomically. A non-zero exit or cancellation discards everything.
-4. **Some repositories require approval.** When agent commits need human review, the commit lands in a pending state. Present any approval URL or pending-commit info returned to the user.
-5. **Pick an image from the allowlist.** `--image` accepts an image ID from the organization's configured allowlist (common choices: `busybox`, `alpine`, `python-3.12`, `ubuntu:latest`).
+4. **Some repositories require approval.** When agent commits need human review, the commit lands a pending state. Present any approval URL or pending-commit info returned to the user.
+5. **`--image` accepts any Docker image reference.** Pass public image tags like `python:3.12`, `ubuntu:22.04`, `alpine`, or references from private registries. For `exec` and `shell` the default is `ubuntu:22.04`; for `sandbox run` it is required.
 6. **Always place flags before `--`.** Everything after `--` is the command run inside the sandbox.
+7. **`sandbox run --timeout` takes integer seconds.** Use `300` for five minutes. `exec` and `shell` accept duration strings like `5m`.
 
 ## Error Handling
 

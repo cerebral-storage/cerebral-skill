@@ -41,7 +41,7 @@ Detached sandboxes let you start a long-running job and monitor it asynchronousl
 
 ```bash
 # Start the sandbox; capture the ID
-SANDBOX_ID=$(tilde sandbox run -r my-team/my-repo --image python-3.12 -d -- python /sandbox/train.py)
+SANDBOX_ID=$(tilde sandbox run -r my-team/my-repo --image python:3.12 -d -- python /sandbox/train.py)
 
 # Check metadata (status, exit code, timestamps)
 tilde sandbox info -r my-team/my-repo $SANDBOX_ID
@@ -84,13 +84,34 @@ Pick a timeout slightly larger than the expected runtime. If a job hits the time
 Pass environment variables into the sandbox with `-e`:
 
 ```bash
-tilde exec my-team/my-repo --image python-3.12 \
+tilde exec my-team/my-repo --image python:3.12 \
   -e DATASET=q4-2024 \
   -e BATCH_SIZE=256 \
   -- python /sandbox/train.py
 ```
 
-Secrets configured at the organization or repository level are injected automatically and do not need to be passed on the command line.
+Secrets configured at the organization or repository level are injected automatically and do not need to be passed on the command line. Precedence (highest to lowest): explicit `-e` flags, agent secrets, repository secrets.
+
+## Sandbox Statuses
+
+| Status | Meaning |
+|---|---|
+| `created` | Sandbox is queued |
+| `starting` | Container is being pulled and started |
+| `running` | Container is executing |
+| `committed` | Completed successfully; changes committed |
+| `awaiting_approval` | Completed; waiting for human review |
+| `failed` | Exited with an error, or commit failed due to conflict |
+| `cancelled` | Cancelled by user |
+
+## Conflict Resolution
+
+If another commit lands on the repository while a sandbox is running, Tilde reconciles the sandbox's session at commit time:
+
+- **No overlapping files** — the sandbox's commit goes through cleanly.
+- **Same file changed by both** — the commit fails and the sandbox is marked `failed` with reason `commit_failed`.
+
+Conflicts are rare in practice. If they occur, re-run the sandbox after the conflicting commit.
 
 ## Error Recovery Reference
 
@@ -102,7 +123,7 @@ Secrets configured at the organization or repository level are injected automati
 | Sandbox exits non-zero | Command inside the sandbox failed | Read stderr; nothing was committed |
 | Timeout | Sandbox hit `--timeout` | Increase the timeout or fix the underlying hang |
 | Pending approval | Repo requires human review | Present the approval URL; do not retry |
-| "image not allowed" | `--image` is not on the org allowlist | Use an allowlisted image or ask an owner to add it |
+| Status `failed` + `commit_failed` | Conflicting commit while sandbox ran | Re-run the sandbox |
 
 ## Sandbox Scope
 

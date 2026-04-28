@@ -28,11 +28,11 @@ Use an image that has Python preinstalled, or install dependencies inline.
 
 ```bash
 # Script lives in the repository at /sandbox/analyze.py
-tilde exec my-team/my-repo --image python-3.12 -- \
+tilde exec my-team/my-repo --image python:3.12 -- \
   python /sandbox/analyze.py
 
 # Install extra packages first
-tilde exec my-team/my-repo --image python-3.12 -- \
+tilde exec my-team/my-repo --image python:3.12 -- \
   bash -c 'pip install pandas && python /sandbox/analyze.py'
 ```
 
@@ -43,7 +43,7 @@ Writes to `/sandbox` commit automatically on clean exit.
 Get a shell inside the sandbox to explore the repository and try commands:
 
 ```bash
-tilde shell my-team/my-repo --image python-3.12
+tilde shell my-team/my-repo --image python:3.12
 # Inside the sandbox:
 #   ls /sandbox
 #   cat /sandbox/config.yaml
@@ -58,7 +58,7 @@ Start a job, let it run, check on it later.
 ```bash
 # Kick off the job
 SANDBOX_ID=$(tilde sandbox run -r my-team/my-repo \
-  --image python-3.12 --timeout 1h -d -- \
+  --image python:3.12 --timeout 3600 -d -- \
   python /sandbox/train.py)
 
 echo "Started: $SANDBOX_ID"
@@ -75,7 +75,7 @@ tilde sandbox logs -r my-team/my-repo -f $SANDBOX_ID
 Any writes under `/sandbox` commit atomically on clean exit. Direct your script's output into `/sandbox`:
 
 ```bash
-tilde exec my-team/my-repo --image python-3.12 -- \
+tilde exec my-team/my-repo --image python:3.12 -- \
   bash -c 'python /sandbox/build.py --out /sandbox/artifacts/build.tar.gz'
 ```
 
@@ -95,7 +95,7 @@ tilde exec my-team/my-repo --image alpine -- \
 Run a transformation that reads from `/sandbox`, writes back to `/sandbox`, and commits atomically.
 
 ```bash
-tilde exec my-team/my-repo --image python-3.12 --timeout 30m -- \
+tilde exec my-team/my-repo --image python:3.12 --timeout 30m -- \
   bash -c '
     pip install pandas &&
     python /sandbox/transform.py \
@@ -130,7 +130,7 @@ rm -rf /tmp/xfer
 ## Run Tests in CI
 
 ```bash
-tilde exec my-team/my-repo --image python-3.12 --timeout 15m -- \
+tilde exec my-team/my-repo --image python:3.12 --timeout 15m -- \
   bash -c 'pip install -e /sandbox && pytest /sandbox/tests/'
 ```
 
@@ -144,7 +144,7 @@ Launch several detached sandboxes, then poll each.
 IDS=()
 for shard in 0 1 2 3; do
   ID=$(tilde sandbox run -r my-team/my-repo \
-    --image python-3.12 --timeout 1h -d \
+    --image python:3.12 --timeout 3600 -d \
     -e SHARD=$shard -- \
     python /sandbox/process_shard.py)
   IDS+=("$ID")

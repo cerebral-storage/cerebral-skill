@@ -14,7 +14,7 @@ tilde exec organization/repository [flags] -- command [args...]
 
 | Flag | Description |
 |---|---|
-| `--image` | Image ID from the organization's allowlist (default: `busybox`) |
+| `--image` | Docker image reference, e.g. `python:3.12` (default: `ubuntu:22.04`) |
 | `-e, --env KEY=VALUE` | Set an environment variable (repeatable) |
 | `--timeout DUR` | Cap sandbox runtime: `30s`, `5m`, `1h`, etc. |
 
@@ -29,7 +29,7 @@ tilde exec my-team/my-repo -- ls -la /sandbox
 Python script with a specific image:
 
 ```bash
-tilde exec my-team/my-repo --image python-3.12 -- python /sandbox/analyze.py
+tilde exec my-team/my-repo --image python:3.12 -- python /sandbox/analyze.py
 ```
 
 Shell pipeline and env vars:
@@ -44,7 +44,7 @@ tilde exec my-team/my-repo --image alpine \
 Install dependencies then run:
 
 ```bash
-tilde exec my-team/my-repo --image python-3.12 -- \
+tilde exec my-team/my-repo --image python:3.12 -- \
   bash -c 'pip install pandas && python /sandbox/analyze.py'
 ```
 
@@ -65,7 +65,7 @@ Same as `tilde exec`: `--image`, `-e`, `--timeout`.
 Default shell:
 
 ```bash
-tilde shell my-team/my-repo --image python-3.12
+tilde shell my-team/my-repo --image python:3.12
 ```
 
 Specific shell binary:
@@ -77,7 +77,7 @@ tilde shell my-team/my-repo --image alpine -- /bin/sh -l
 Interactive Python REPL:
 
 ```bash
-tilde shell my-team/my-repo --image python-3.12 -- python
+tilde shell my-team/my-repo --image python:3.12 -- python
 ```
 
 Exiting the shell cleanly (exit code 0) commits any changes made under `/sandbox`. Ctrl-C or a non-zero exit rolls everything back.
@@ -95,9 +95,9 @@ tilde sandbox run -r organization/repository [flags] -- command [args...]
 | Flag | Description |
 |---|---|
 | `-r REPO` | Repository in `organization/repository` format (required) |
-| `--image` | Image ID from the allowlist (default: `busybox`) |
+| `--image` | Docker image reference, e.g. `python:3.12` (required) |
 | `-e, --env KEY=VALUE` | Environment variable (repeatable) |
-| `--timeout DUR` | Sandbox timeout |
+| `--timeout SECS` | Sandbox timeout in seconds (integer, e.g. `300`) |
 | `-d` | Detached mode — prints the sandbox ID and exits immediately |
 | `-i` | Interactive mode — attaches a terminal to the sandbox |
 | `--mountpoint PATH` | Override the default `/sandbox` mount point |
@@ -116,7 +116,7 @@ tilde sandbox run -r my-team/my-repo --image alpine -- echo hello
 Prints the sandbox ID to stdout and exits immediately. Use with `sandbox info` and `sandbox logs`.
 
 ```bash
-SANDBOX_ID=$(tilde sandbox run -r my-team/my-repo --image python-3.12 -d -- \
+SANDBOX_ID=$(tilde sandbox run -r my-team/my-repo --image python:3.12 -d -- \
   python /sandbox/long_job.py)
 
 echo "Started sandbox: $SANDBOX_ID"
@@ -140,7 +140,7 @@ By default the entire repository is mounted at `/sandbox`. Override with:
 tilde sandbox run -r my-team/my-repo \
   --mountpoint /data \
   --path-prefix datasets/q4/ \
-  --image python-3.12 -- \
+  --image python:3.12 -- \
   python /scripts/read.py
 ```
 
@@ -185,6 +185,22 @@ Follow logs until the sandbox finishes:
 tilde sandbox logs -r my-team/my-repo -f $SANDBOX_ID
 ```
 
+## `tilde sandbox cancel` — Cancel a Sandbox
+
+Cancel a sandbox that is queued or running.
+
+```bash
+tilde sandbox cancel -r organization/repository SANDBOX_ID
+```
+
+### Flags
+
+| Flag | Description |
+|---|---|
+| `-r REPO` | Repository in `organization/repository` format (required) |
+
+The cancellation is asynchronous — the CLI returns immediately and the sandbox transitions to `cancelled` once the container stops. No commit occurs on cancellation.
+
 ## `tilde repository ls` — List Repositories
 
 The only sandbox-adjacent command that does not launch a sandbox.
@@ -212,10 +228,10 @@ All CLI flags (`--image`, `-e`, `--timeout`, `-d`, `-i`, `--mountpoint`, `--path
 
 ```bash
 # CORRECT
-tilde exec my-team/my-repo --image python-3.12 -- python /sandbox/run.py --verbose
+tilde exec my-team/my-repo --image python:3.12 -- python /sandbox/run.py --verbose
 
 # WRONG — --image would be passed to the python script
-tilde exec my-team/my-repo -- python /sandbox/run.py --image python-3.12
+tilde exec my-team/my-repo -- python /sandbox/run.py --image python:3.12
 ```
 
 ## Exit Codes
